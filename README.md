@@ -24,7 +24,7 @@
 
 ## 🖼️ Демонстрация
 
-![Интерфейс приложения](screenshots/monitoring.png)
+![Интерфейс приложения](screenshots/monitoring.jpg)
 
 
 ## 🛠️ Технологический стек
