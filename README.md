@@ -164,3 +164,6 @@ sessions/20261208_030814/
 ## 👤 Автор
 
 _[Ширшов Даниил Федорович 2023-ФГиИБ-ПИ-1б]_
+
+## Ссылка на проект streamlit
+`https://class-monitoring-app-tkm.streamlit.app/`
