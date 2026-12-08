@@ -8,6 +8,9 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
+from .config import ROOT
+
 
 import cv2
 import numpy as np
@@ -238,24 +241,44 @@ class _BaseSession:
     # ── обработка кадра ─────────────────────────────────────────────────────
     def _annotate(self, frame: np.ndarray, detections) -> np.ndarray:
         view = frame.copy()
+        h, w = view.shape[:2]
+
+        # Адаптивный размер шрифта под разрешение видео (чтобы не был огромным на низком разрешении)
+        box_font_size = max(14, int(w * 0.016))
+        status_font_size = max(16, int(w * 0.020))
+        box_font = self._load_font(box_font_size)
+        status_font = self._load_font(status_font_size)
+
+        # 1. Сначала рисуем рамки детекций средствами OpenCV
         for det in detections:
             color = VIOLATIONS.get(det.cls_name, {}).get("color", (0, 255, 0))
             x1, y1, x2, y2 = det.box
             cv2.rectangle(view, (x1, y1), (x2, y2), color, 2)
-            text = f"{det.violation} {det.conf:.0%}"
-            (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1)
-            cv2.rectangle(view, (x1, max(0, y1 - th - 8)),
-                          (x1 + tw + 8, y1), color, -1)
-            cv2.putText(view, text, (x1 + 4, max(12, y1 - 5)),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1,
-                        cv2.LINE_AA)
-        status = "ЗАПИСЬ НАРУШЕНИЯ" if self._writer is not None else "Наблюдение"
-        cv2.putText(view, f"{status} · {self._fps:.1f} FPS", (12, 26),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.7,
-                    (0, 0, 255) if self._writer is not None else (0, 200, 0),
-                    2, cv2.LINE_AA)
-        return view
 
+        # 2. Переводим в PIL для отрисовки кириллицы
+        pil_img = Image.fromarray(cv2.cvtColor(view, cv2.COLOR_BGR2RGB))
+        draw = ImageDraw.Draw(pil_img)
+
+        for det in detections:
+            bgr = VIOLATIONS.get(det.cls_name, {}).get("color", (0, 255, 0))
+            rgb = (bgr[2], bgr[1], bgr[0])
+            x1, y1, _, _ = det.box
+            text = f"{det.violation} {det.conf:.0%}"
+
+            bbox = draw.textbbox((0, 0), text, font=box_font)
+            tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+            pad = 4
+            bg_y1 = max(0, y1 - th - pad * 2)
+            bg_y2 = max(th + pad * 2, y1)
+            draw.rectangle([x1, bg_y1, x1 + tw + pad * 2, bg_y2], fill=rgb)
+            draw.text((x1 + pad, bg_y1 + pad), text, font=box_font, fill=(255, 255, 255))
+
+        status = "ЗАПИСЬ НАРУШЕНИЯ" if self._writer is not None else "Наблюдение"
+        status_text = f"{status} · {self._fps:.1f} FPS"
+        status_rgb = (230, 40, 40) if self._writer is not None else (0, 200, 70)
+        draw.text((14, 12), status_text, font=status_font, fill=status_rgb)
+
+        return cv2.cvtColor(np.asarray(pil_img), cv2.COLOR_RGB2BGR)
     def handle_frame(self, frame: np.ndarray) -> np.ndarray:
         """Обрабатывает кадр и возвращает аннотированную копию."""
         now = self._clock()
